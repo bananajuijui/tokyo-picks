@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>東京行程地圖（12/19–12/26）</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --ink:#1f2a37; --muted:#6b7280; --line:#e5e7eb; --accent:#1f3a5f; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; font-family:-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif; color:var(--ink); }
+  body { display:flex; flex-direction:column; }
+  header { padding:10px 14px 0; }
+  h1 { font-size:17px; margin:0 0 8px; }
+  .tabs { display:flex; gap:6px; overflow-x:auto; padding-bottom:8px; }
+  .tabs button { flex:0 0 auto; border:1px solid var(--line); background:#fff; border-radius:999px; padding:6px 12px; font-size:14px; cursor:pointer; color:var(--ink); }
+  .tabs button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  main { flex:1; display:flex; min-height:0; }
+  #map { flex:1; min-height:300px; }
+  aside { width:380px; overflow-y:auto; border-left:1px solid var(--line); padding:10px 14px 24px; }
+  @media (max-width:800px) { main { flex-direction:column; } #map { flex:0 0 52vh; } aside { width:auto; border-left:none; border-top:1px solid var(--line); } }
+  .daytitle { font-weight:700; margin:4px 0 2px; }
+  .note { color:var(--muted); font-size:12.5px; margin:0 0 10px; }
+  .stop { display:flex; gap:10px; padding:8px 0; border-top:1px solid var(--line); cursor:pointer; }
+  .num { flex:0 0 26px; height:26px; border-radius:50%; color:#fff; font-size:13px; font-weight:700; display:flex; align-items:center; justify-content:center; }
+  .t { font-size:12.5px; color:var(--muted); }
+  .n { font-weight:600; font-size:14.5px; }
+  .leg { margin:2px 0 0 36px; font-size:12.5px; color:var(--muted); }
+  .leg a { color:#2563eb; text-decoration:none; white-space:nowrap; }
+  .tag { font-size:11px; font-weight:700; padding:1px 6px; border-radius:4px; margin-left:4px; color:#fff; vertical-align:1px; }
+  .must { background:#c0392b; } .pref { background:#2e6da4; } .chg { background:#d35400; } .book { background:#1e7b34; }
+  .legend { display:flex; flex-wrap:wrap; gap:10px; font-size:12px; color:var(--muted); margin:0 0 8px; }
+  .legend i { display:inline-block; width:22px; height:0; border-top:3px solid; vertical-align:middle; margin-right:4px; }
+  .pin { border-radius:50%; color:#fff; font:700 12px/24px sans-serif; text-align:center; width:24px; height:24px; border:2px solid #fff; box-shadow:0 1px 3px rgba(0,0,0,.4); }
+</style>
+</head>
+<body>
+<header>
+  <h1>東京行程地圖（12/19–12/26）· 第三版</h1>
+  <div class="tabs" id="tabs"></div>
+</header>
+<main>
+  <div id="map"></div>
+  <aside id="list"></aside>
+</main>
+<script>
+// mode: walk | train | shinkansen | car
+const MODE = {
+  walk:       { label:"行路",   color:"#6b7280", dash:"4 6", gm:"walking" },
+  train:      { label:"鐵路",   color:"#2563eb", dash:null,  gm:"transit" },
+  shinkansen: { label:"新幹線", color:"#7c3aed", dash:null,  gm:"transit" },
+  car:        { label:"揸車",   color:"#d97706", dash:null,  gm:"driving" },
+  air:        { label:"機場快線", color:"#0f766e", dash:null, gm:"transit" },
+};
+const TAG = { must:["必去","must"], pref:["想去","pref"], chg:["可改","chg"], book:["已訂","book"] };
+
+// Each stop: [time, name, lat, lng, tag, stay, legMode, legText]  (leg = to the NEXT stop)
+const DAYS = [
+ { id:"1219", tab:"12/19（六）", title:"到埗日：築地 → 小川町 → Montbell → 丸之內", color:"#c0392b",
+   note:"買雪具同羽絨要喺 12/21 滑雪之前；順住築地 → 神田 → 上野 → 東京站一個方向行。",
+   stops:[
+   ["7:15","成田機場",35.7720,140.3929,"book","過關、攞行李，約 1 小時","air","Skyliner 去京成上野，約 45 分鐘"],
+   ["9:20","酒店（寄存行李）",35.7138,139.7773,"book","10 分鐘","walk","行去上野站日比谷線，約 7 分鐘"],
+   ["9:45","上野站（日比谷線）",35.7128,139.7770,"","","train","日比谷線直達築地，約 16 分鐘"],
+   ["10:05","海玄（鮪魚丼）",35.6650,139.7698,"must","1 小時；開門多數要排隊","walk","行路"],
+   ["11:05","築地場外市場",35.6655,139.7712,"must","55 分鐘","train","日比谷線築地 → 秋葉原，轉總武線去御茶之水，再行 8 分鐘，約 28 分鐘"],
+   ["12:30","神田小川町運動用品街（單板裝備）",35.6955,139.7652,"must","1 小時 45 分鐘","train","行去御茶之水，JR 經秋葉原去御徒町，約 18 分鐘"],
+   ["14:35","Montbell 御徒町店",35.7072,139.7726,"must","1.5 小時","walk","行路去酒店，約 7 分鐘"],
+   ["16:15","酒店（check-in、休息）",35.7138,139.7773,"book","1 小時","train","行去上野站，JR 去東京站，約 18 分鐘"],
+   ["17:35","丸之內仲通燈飾、哈利波特聖誕市集",35.6795,139.7635,"must","1 小時 25 分鐘","walk","行路約 5 分鐘"],
+   ["19:00","KITTE 晚餐",35.6796,139.7648,"","1.5 小時","train","JR 東京 → 上野，約 21:00 返到酒店"],
+   ["21:00","酒店",35.7138,139.7773,"book","","",""],
+ ]},
+ { id:"1223", tab:"12/23（三）", title:"輕井澤還車 → 上野 → 上野公園市集 → 銀座燒肉", color:"#7c3aed",
+   note:"15:30 還車（預到 16:00），之後坐 16:00 之後第一班新幹線。地圖要縮細先見到輕井澤。",
+   stops:[
+   ["15:30","輕井澤站北口（還車）",36.3440,138.6355,"book","30 分鐘緩衝，最遲 16:00","walk","行去新幹線閘口，約 5 分鐘"],
+   ["約 16:20","輕井澤站（新幹線）",36.3427,138.6352,"","","shinkansen","「あさま」或「はくたか」去上野，約 1 小時 5 分鐘"],
+   ["約 17:25","上野站",35.7138,139.7773,"","","walk","行去酒店，約 10 分鐘"],
+   ["17:40","酒店（check-in）",35.7138,139.7773,"book","30 分鐘","walk","行去上野公園，約 15 分鐘"],
+   ["18:25","上野公園聖誕市集",35.7150,139.7740,"pref","1 小時 25 分鐘","train","行去上野站，銀座線去銀座約 15 分鐘，再行 3 分鐘"],
+   ["20:30","燒肉うしごろ 銀座",35.6705,139.7625,"book","","train","銀座線返上野"],
+ ]},
+ { id:"1224", tab:"12/24（四）", title:"合羽橋 → 銀座 → 小網神社 → 東京站 → 芝公園", color:"#1e7b34",
+   note:"由北向南一個方向行，唔走回頭路。とんかつ 斉藤建議改 13:00。",
+   stops:[
+   ["9:45","酒店",35.7138,139.7773,"book","早餐後出發","walk","行去合羽橋，約 15 分鐘"],
+   ["10:00","合羽橋道具街 · 飯田屋",35.7125,139.7886,"must","2 小時 20 分鐘","walk","行去田原町站，約 5 分鐘"],
+   ["12:25","田原町站（銀座線）",35.7097,139.7906,"","","train","銀座線直達銀座 18 分鐘，再行 8 分鐘"],
+   ["13:00","とんかつ 斉藤",35.6680,139.7655,"chg","1 小時","train","行去東銀座，日比谷線去人形町，再行 6 分鐘，約 17 分鐘"],
+   ["14:20","小網神社",35.6838,139.7807,"must","30 分鐘","walk","行路"],
+   ["14:50","日本橋、三越、COREDO",35.6857,139.7737,"pref","50 分鐘","walk","行去東京站八重洲北口，約 12 分鐘"],
+   ["16:00","BRULEE MERIZE（17:00 出爐）",35.6823,139.7686,"must","排隊 1 小時","train","JR 東京 → 濱松町 6 分鐘，再行去芝公園，約 20 分鐘"],
+   ["17:30","芝公園聖誕市集 + 東京鐵塔",35.6612,139.7506,"must","2.5 小時","walk","行路約 10 分鐘"],
+   ["20:30","鮨 浩也 東京前",35.6575,139.7545,"book","約 2 小時","train","JR 濱松町 → 上野，再行去酒店，約 25 分鐘"],
+   ["22:30","酒店",35.7138,139.7773,"book","","",""],
+ ]},
+ { id:"1225", tab:"12/25（五）", title:"卡丁車 → 木更津 → 海螢火蟲 → 上野", color:"#d97706",
+   note:"揸車日。賽道同 Outlet 位置係大約位置；晚餐後燈飾要睇晚餐喺邊度。",
+   stops:[
+   ["8:30","上野站前 Nippon Rent-A-Car（取車）",35.7125,139.7795,"book","附近食早餐","car","經館山自動車道去市原 IC，約 60–75 分鐘"],
+   ["11:15","新東京賽道（IGNIS 卡丁車）",35.4900,140.1300,"book","12:00–13:30","car","揸車約 30–40 分鐘"],
+   ["14:40","三井 Outlet Park 木更津",35.4040,139.9580,"pref","1 小時 20 分鐘","car","揸車約 20 分鐘"],
+   ["16:20","海螢火蟲服務區（日落）",35.4640,139.8750,"pref","40 分鐘","car","Aqua-Line 返上野，約 60–70 分鐘，聖誕夜可能塞車"],
+   ["18:15","上野站前（入油、還車）",35.7125,139.7795,"book","18:30 前還車","",""],
+ ]},
+ { id:"1226", tab:"12/26（六）", title:"妙義神社 → 豪德寺 → Tas Yard → 東京站 → 成田", color:"#2e6da4",
+   note:"駒込近上野，先去；豪德寺之後經新宿去千駄谷，趕 Tas Yard 11:30 開門。",
+   stops:[
+   ["8:00","酒店（退房、寄存行李）",35.7138,139.7773,"book","","train","行去上野站入谷口，山手線去駒込，再行 7 分鐘，約 25 分鐘"],
+   ["8:35","妙義神社（駒込）",35.7385,139.7495,"must","20 分鐘","train","山手線去新宿，轉小田急各站停車去豪德寺，再行 10 分鐘，約 57 分鐘"],
+   ["9:55","豪德寺",35.6488,139.6474,"must","45 分鐘；寺務所 12:00 前買招財貓","train","小田急去新宿，轉總武線去千駄谷，再行 10 分鐘，約 45 分鐘"],
+   ["11:25","Tas Yard（法式吐司）",35.6756,139.7059,"must","1 小時；11:30 開門，限量","train","行去千駄谷站，總武線去御茶之水，轉中央線快速去東京，約 35 分鐘"],
+   ["13:05","東京站（手信）",35.6812,139.7671,"must","3 小時","train","JR 東京 → 上野，8 分鐘"],
+   ["16:15","阿美橫丁（早晚飯）",35.7100,139.7745,"pref","1.5 小時","walk","行路返酒店"],
+   ["18:00","酒店（攞行李）",35.7138,139.7773,"book","","walk","行去京成上野，約 15 分鐘"],
+   ["18:20","京成上野（Skyliner）",35.7113,139.7741,"","","air","Skyliner 去成田，約 45 分鐘"],
+   ["19:30","成田機場（21:50 起飛）",35.7720,140.3929,"book","","",""],
+ ]},
+];
+
+const map = L.map("map", { zoomControl:true });
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom:19, attribution:"&copy; OpenStreetMap contributors"
+}).addTo(map);
+let layer = L.layerGroup().addTo(map);
+let markers = [];
+
+function gmLink(a, b, mode) {
+  const m = MODE[mode] ? MODE[mode].gm : "transit";
+  return `https://www.google.com/maps/dir/?api=1&origin=${a[2]},${a[3]}&destination=${b[2]},${b[3]}&travelmode=${m}`;
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+function show(day) {
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.id === day.id));
+  layer.clearLayers(); markers = [];
+  const pts = [];
+  day.stops.forEach((s, i) => {
+    const ll = [s[2], s[3]]; pts.push(ll);
+    const icon = L.divIcon({ className:"", html:`<div class="pin" style="background:${day.color}">${i+1}</div>`, iconSize:[24,24], iconAnchor:[12,12] });
+    const m = L.marker(ll, { icon }).addTo(layer)
+      .bindPopup(`<b>${i+1}. ${esc(s[1])}</b><br>${esc(s[0])}${s[5] ? " · " + esc(s[5]) : ""}`);
+    markers.push(m);
+    if (i < day.stops.length - 1) {
+      const n = day.stops[i+1], md = MODE[s[6]] || MODE.walk;
+      L.polyline([ll, [n[2], n[3]]], { color: md.color, weight:4, opacity:.85, dashArray: md.dash }).addTo(layer)
+        .bindTooltip(`${md.label}：${esc(s[7])}`, { sticky:true });
+    }
+  });
+  map.fitBounds(L.latLngBounds(pts), { padding:[30,30] });
+
+  const legend = Object.values(MODE).map(m => `<span><i style="border-color:${m.color};${m.dash ? "border-top-style:dashed" : ""}"></i>${m.label}</span>`).join("");
+  let h = `<div class="daytitle">${esc(day.tab)} ${esc(day.title)}</div><p class="note">${esc(day.note)}</p><div class="legend">${legend}</div>`;
+  day.stops.forEach((s, i) => {
+    const tag = s[4] && TAG[s[4]] ? `<span class="tag ${TAG[s[4]][1]}">${TAG[s[4]][0]}</span>` : "";
+    h += `<div class="stop" data-i="${i}"><div class="num" style="background:${day.color}">${i+1}</div><div>
+      <div class="t">${esc(s[0])}${s[5] ? " · " + esc(s[5]) : ""}</div><div class="n">${esc(s[1])}${tag}</div></div></div>`;
+    if (i < day.stops.length - 1 && s[7]) {
+      const md = MODE[s[6]] || MODE.walk;
+      h += `<div class="leg">↓ ${md.label}：${esc(s[7])} · <a href="${gmLink(s, day.stops[i+1], s[6])}" target="_blank" rel="noopener">Google 地圖路線</a></div>`;
+    }
+  });
+  h += `<p class="note" style="margin-top:14px">酒店位置以上野站代替。地圖上嘅線係兩點之間嘅直線，唔係真實鐵路或者道路走法；實際路線撳「Google 地圖路線」睇。交通時間係估計。</p>`;
+  const list = document.getElementById("list");
+  list.innerHTML = h; list.scrollTop = 0;
+  list.querySelectorAll(".stop").forEach(el => el.addEventListener("click", () => {
+    const m = markers[+el.dataset.i]; map.setView(m.getLatLng(), Math.max(map.getZoom(), 15)); m.openPopup();
+  }));
+  history.replaceState(null, "", "#" + day.id);
+}
+
+const tabs = document.getElementById("tabs");
+DAYS.forEach(d => {
+  const b = document.createElement("button");
+  b.textContent = d.tab; b.dataset.id = d.id; b.onclick = () => show(d);
+  tabs.appendChild(b);
+});
+show(DAYS.find(d => "#" + d.id === location.hash) || DAYS[0]);
+</script>
+</body>
+</html>
