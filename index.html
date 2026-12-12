@@ -29702,9 +29702,29 @@ function renderChips(){
 }
 
 function slides(list,alt,cls){
-  return `<div class="sl ${cls}"><div class="trk">${list.map((f,k)=>`<img src="${f}" alt="${esc(alt)} ${k+1}" ${k?'loading="lazy"':''} decoding="async" draggable="false" data-k="${k}">`).join('')}</div>
+  return `<div class="sl ${cls}"><div class="trk">${list.map((f,k)=>`<img ${cls===''?`src="${BLANK}" data-src="${f}"`:`src="${f}" ${k?'loading="lazy"':''}`} alt="${esc(alt)} ${k+1}" decoding="async" draggable="false" data-k="${k}">`).join('')}</div>
     <span class="slc">${cls==='ssl'?esc(L().tbph)+' · ':''}1 / ${list.length}</span>
     <button class="sla p" aria-label="Previous photo" tabindex="-1">‹</button><button class="sla n" aria-label="Next photo" tabindex="-1">›</button></div>`;
+}
+/* iPhone Safari crashes the tab when hundreds of photos are decoded at once,
+   so list-card photos load only near the screen and are released far from it. */
+const BLANK='data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+function cardPhotos(c,on){
+  const th=c.querySelector('[data-thumb]'); if(th) th.style.backgroundImage=on?`url('${th.dataset.thumb}')`:'';
+  const t=c.querySelector('.trk'); if(!t) return;
+  const cur=on?Math.round(t.scrollLeft/(t.clientWidth||1)):-9;
+  t.querySelectorAll('img[data-src]').forEach(im=>{const k=+im.dataset.k, want=on&&Math.abs(k-cur)<=1;
+    if(want&&im.getAttribute('src')!==im.dataset.src) im.src=im.dataset.src; else if(!want&&im.getAttribute('src')!==BLANK) im.src=BLANK;});
+}
+let ioNear=null, ioFar=null;
+if('IntersectionObserver' in window){
+  ioNear=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target._on=1;cardPhotos(e.target,true)}}),{rootMargin:'600px 0px'});
+  ioFar=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting&&e.target._on){e.target._on=0;cardPhotos(e.target,false)}}),{rootMargin:'2000px 0px'});
+}
+function watchCard(c){
+  if(!ioNear){c._on=1;cardPhotos(c,true);return}
+  ioNear.observe(c); ioFar.observe(c);
+  const t=c.querySelector('.trk'); if(t){let r=0;t.addEventListener('scroll',()=>{cancelAnimationFrame(r);r=requestAnimationFrame(()=>{if(c._on)cardPhotos(c,true)})},{passive:true})}
 }
 function wireSlides(root,label){
   root.querySelectorAll('.sl').forEach(sl=>{
@@ -29720,12 +29740,13 @@ function card(it){
   const meta=[]; if(it.r) meta.push(`<span class="star">★ ${it.r.toFixed(2)}</span>`); if(it.p) meta.push(`<span>${esc(yen(it))}</span>`);
   if(st.sort==='near'&&me&&it.ll) meta.push(`<span>${dist(it).toFixed(1)} ${esc(L().km)}</span>`); if(it.ar) meta.push(`<span class="ar">${esc(AR(it))}</span>`);
   const tg=it.tg&&it.tg.length;
-  b.innerHTML=`<div class="thumb ${tg?'sl':it.img?'':'ph'}" ${!tg&&it.img?`style="background-image:url('${it.img}')"`:''}>${tg?slides(it.tg,N(it),'').replace(/^<div class="sl ">|<\/div>$/g,''):it.img?'':esc(N(it).slice(0,1))}
+  b.innerHTML=`<div class="thumb ${tg?'sl':it.img?'':'ph'}" ${!tg&&it.img?`data-thumb="${esc(it.img)}"`:''}>${tg?slides(it.tg,N(it),'').replace(/^<div class="sl ">|<\/div>$/g,''):it.img?'':esc(N(it).slice(0,1))}
     <div class="badges">${badges.map(x=>`<span class="badge">${esc(x)}</span>`).join('')}</div>
     <button class="heart" aria-label="Save" aria-pressed="${saved.has(it.id)}">${saved.has(it.id)?'♥':'♡'}</button></div>
     <div class="cbody"><span class="sub">${esc(SN(it))}</span>${it.ch?`<span class="chain">${esc(L().chain)}</span>`:''}<h4 class="cname">${esc(N(it))}</h4>${it.j?`<span class="jp">${esc(it.j)}</span>`:''}${meta.length?`<span class="cmeta">${meta.join('<span>·</span>')}</span>`:''}<span class="cdesc">${esc(D(it))}</span></div>`;
   b.querySelector('.heart').onclick=e=>{e.stopPropagation();toggleSave(it.id)};
   if(tg) wireSlides(b);
+  watchCard(b);
   b.onclick=()=>openSheet(it.id);
   b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openSheet(it.id)}};
   b.onmouseenter=()=>hlMarker(it.id,true); b.onmouseleave=()=>hlMarker(it.id,false);
@@ -29733,6 +29754,7 @@ function card(it){
 }
 
 function renderList(list){
+  if(ioNear){ioNear.disconnect();ioFar.disconnect()}
   const pane=$('#listPane'); pane.innerHTML='';
   $('#count').textContent=L().count(list.length,items.length,list.filter(i=>i.ll).length);
   if(!list.length){pane.innerHTML=`<div class="empty">${esc(L().none)}</div>`;return}
